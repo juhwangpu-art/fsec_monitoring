@@ -87,8 +87,8 @@ def main() -> int:
 
     print(f"→ 신규 {len(new_posts)}건 · 업데이트 {len(updates)}건")
 
-    added, add_fail, mention_ok, mention_fail = push_new_posts(
-        notion, ds_id, new_posts, now_iso, mention_user_ids=mention_user_ids
+    added, add_fail, mention_ok, mention_fail, mention_skip = push_new_posts(
+        notion, ds_id, new_posts, now_iso, now_dt, mention_user_ids=mention_user_ids
     )
     updated, upd_fail = apply_updates(notion, updates)
     unmarked, un_fail, unmarked_bbs_nos = unmark_stale_new(
@@ -97,11 +97,10 @@ def main() -> int:
 
     total_fail = add_fail + upd_fail + un_fail + mention_fail
     changed = added + updated + unmarked
-    mention_note = (
-        f" · 멘션 {mention_ok}(대상 {len(mention_user_ids)}명)"
-        if mention_user_ids
-        else " · 멘션 skip"
-    )
+    if mention_user_ids:
+        mention_note = f" · 멘션 {mention_ok}/{len(mention_user_ids)}명 (skip {mention_skip})"
+    else:
+        mention_note = " · 멘션 skip"
     print(
         f"완료 — 추가 {added} · 업데이트 {updated} · 신규해제 {unmarked}"
         f"{mention_note}"

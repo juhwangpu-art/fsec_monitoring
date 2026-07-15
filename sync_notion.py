@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 from notion_client import Client
 
-from config import NEW_BADGE_HOURS, NOTION_PROPS, NOTION_RATE_DELAY
+from config import MENTION_MAX_AGE_HOURS, NEW_BADGE_HOURS, NOTION_PROPS, NOTION_RATE_DELAY
 
 SUMMARY_SENTINEL_START = "📊 자동 갱신 통계"
 SUMMARY_SENTINEL_END = "🔒 자동 갱신 영역 끝"
@@ -57,6 +57,22 @@ def _is_within_new_window(first_seen_str: str, now_dt: datetime) -> bool:
     if not fs:
         return False
     return (now_dt - fs) < timedelta(hours=NEW_BADGE_HOURS)
+
+
+def _should_mention(post: dict, now_dt: datetime) -> bool:
+    """posted_date 가 MENTION_MAX_AGE_HOURS 이내인 신규 글에만 mention.
+
+    첫 실행 시 오래된 20건에 대량 코멘트가 발송되는 것을 방지.
+    posted_date 는 YYYY-MM-DD 형식(시간 없음) → KST 자정으로 파싱.
+    """
+    posted = (post.get("posted_date") or "").strip()
+    if not posted:
+        return False
+    try:
+        posted_dt = datetime.strptime(posted, "%Y-%m-%d").replace(tzinfo=now_dt.tzinfo)
+    except ValueError:
+        return False
+    return (now_dt - posted_dt) < timedelta(hours=MENTION_MAX_AGE_HOURS)
 
 
 def build_page(post: dict, now_iso: str) -> dict:
@@ -209,11 +225,15 @@ def push_new_posts(
     ds_id: str,
     posts: list[dict],
     now_iso: str,
+    now_dt: datetime,
     mention_user_ids: list[str] | None = None,
-) -> tuple[int, int, int, int]:
-    """반환: (added, add_fail, mention_ok, mention_fail)"""
+) -> tuple[int, int, int, int, int]:
+    """반환: (added, add_fail, mention_ok, mention_fail, mention_skip)
+
+    mention_skip: mention 대상자는 있으나 posted_date 가 오래되어 skip 한 건수.
+    """
     added, failed = 0, 0
-    mention_ok, mention_fail = 0, 0
+    mention_ok, mention_fail, mention_skip = 0, 0, 0
     for i, post in enumerate(posts, 1):
         try:
             new_page = notion.pages.create(
@@ -225,24 +245,28 @@ def push_new_posts(
             print(f"  [new {i}/{len(posts)}] {title[:50]}")
 
             if mention_user_ids:
-                try:
-                    _post_new_page_mention(
-                        notion,
-                        new_page["id"],
-                        mention_user_ids,
-                        title,
-                        post.get("department") or "",
-                    )
-                    mention_ok += 1
-                except Exception as e:
-                    mention_fail += 1
-                    print(f"    mention 실패: {e}")
-                time.sleep(NOTION_RATE_DELAY)
+                if not _should_mention(post, now_dt):
+                    mention_skip += 1
+                    print(f"    mention skip (posted={post.get('posted_date')} · {MENTION_MAX_AGE_HOURS}h 초과)")
+                else:
+                    try:
+                        _post_new_page_mention(
+                            notion,
+                            new_page["id"],
+                            mention_user_ids,
+                            title,
+                            post.get("department") or "",
+                        )
+                        mention_ok += 1
+                    except Exception as e:
+                        mention_fail += 1
+                        print(f"    mention 실패: {e}")
+                    time.sleep(NOTION_RATE_DELAY)
         except Exception as e:
             failed += 1
             print(f"  실패 [{post.get('bbs_no')}] {(post.get('title') or '')[:40]}: {e}")
         time.sleep(NOTION_RATE_DELAY)
-    return added, failed, mention_ok, mention_fail
+    return added, failed, mention_ok, mention_fail, mention_skip
 
 
 def apply_updates(

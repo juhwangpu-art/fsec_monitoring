@@ -34,5 +34,9 @@ NOTION_PROPS = {
 # "신규" 배지 유지 기간
 NEW_BADGE_HOURS = 24
 
+# @mention 코멘트를 붙일 최대 age (posted_date 기준, 시간)
+# 첫 실행 시 오래된 20건에 대량 코멘트 발송 방지 · 이후엔 진짜 신규 글에만 알림
+MENTION_MAX_AGE_HOURS = 24
+
 # Notion API rate limit 회피용 sleep 간격 (초)
 NOTION_RATE_DELAY = 0.35
