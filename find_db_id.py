@@ -4,6 +4,7 @@ GitHub Secrets 의 NOTION_DB_ID 를 잘못 등록했을 때 정확한 값을 재
 
 실행:
     $env:NOTION_TOKEN = "ntn_..."
+    $env:PARENT_PAGE_ID = "..."  # fsec monitor 페이지 ID
     python find_db_id.py
 """
 import os
@@ -11,17 +12,19 @@ import sys
 
 from notion_client import Client
 
-PARENT_PAGE_ID = "39e0f4111b5380fd8002fe5dfeb58a14"  # fsec monitor 페이지
-
 
 def main() -> int:
     token = (os.environ.get("NOTION_TOKEN") or "").strip()
+    parent_page_id = (os.environ.get("PARENT_PAGE_ID") or "").strip()
     if not token:
         print("NOTION_TOKEN 미설정")
         return 1
+    if not parent_page_id:
+        print("PARENT_PAGE_ID 미설정 (fsec monitor 페이지 ID)")
+        return 1
 
     notion = Client(auth=token)
-    children = notion.blocks.children.list(block_id=PARENT_PAGE_ID)
+    children = notion.blocks.children.list(block_id=parent_page_id)
     dbs = []
     for block in children.get("results", []):
         if block.get("type") == "child_database":
